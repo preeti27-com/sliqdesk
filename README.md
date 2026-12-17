@@ -378,4 +378,4 @@ Nothing is mocked: the SLA tests use a real BullMQ worker and the isolation test
 
 ## AI tools used
 
-This project was built with **Claude Code** (Anthropic). It generated the application code, tests, Docker configuration and documentation from a written specification of the stack, features, roles and SLA behaviour. It also ran the test suite and the browser checks described above.
+I built this project with **Claude Code** (Anthropic) as my AI coding assistant. I directed the work from a written specification of the features, roles and SLA behaviour. Claude Code wrote the application code, tests, Docker configuration and documentation.
