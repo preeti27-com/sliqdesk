@@ -1,0 +1,114 @@
+name: sliqdesk
+
+x-backend: &backend
+  build: ./backend
+  restart: unless-stopped
+
+x-backend-env: &backend-env
+  NODE_ENV: production
+  DATABASE_URL: postgresql://sliqdesk:${POSTGRES_PASSWORD:-sliqdesk-local-only}@postgres:5432/sliqdesk
+  REDIS_URL: redis://redis:6379
+  SLA_MINUTES: ${SLA_MINUTES:-5}
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: sliqdesk
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-sliqdesk-local-only}
+      POSTGRES_DB: sliqdesk
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U sliqdesk -d sliqdesk']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    # appendonly: delayed SLA jobs survive a Redis restart.
+    # noeviction: BullMQ requires it; evicting a key would corrupt the queue.
+    command: ['redis-server', '--appendonly', 'yes', '--maxmemory-policy', 'noeviction']
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  # Runs once per `up`: applies migrations, then seeds an empty database.
+  migrate:
+    <<: *backend
+    restart: 'no'
+    command: ['sh', 'docker/migrate.sh']
+    environment:
+      <<: *backend-env
+      SEED_DEMO_DATA: ${SEED_DEMO_DATA:-true}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  backend:
+    <<: *backend
+    command: ['sh', 'docker/start-api.sh']
+    environment:
+      <<: *backend-env
+      JWT_SECRET: ${JWT_SECRET:-}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      CORS_ORIGINS: http://localhost:${WEB_PORT:-8080}
+      # nginx is the one proxy in front of the API.
+      TRUST_PROXY_HOPS: 1
+    volumes:
+      - backend-secrets:/secrets
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ['CMD', 'node', 'docker/healthcheck.mjs', 'http://127.0.0.1:4000/api/health']
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+
+  # Same image as the API, separate process: either can restart alone.
+  worker:
+    <<: *backend
+    command: ['node', 'dist/src/worker.js']
+    environment:
+      <<: *backend-env
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ['CMD', 'node', 'docker/healthcheck.mjs', 'http://127.0.0.1:4001']
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+
+  frontend:
+    build: ./frontend
+    restart: unless-stopped
+    ports:
+      - '${WEB_PORT:-8080}:80'
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ['CMD', 'wget', '-q', '-O', '/dev/null', 'http://127.0.0.1/']
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  postgres-data:
+  redis-data:
+  backend-secrets:

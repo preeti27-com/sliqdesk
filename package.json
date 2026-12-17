@@ -1,0 +1,22 @@
+{
+  "name": "sliqdesk",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Multi-tenant customer support and ticket management",
+  "scripts": {
+    "setup": "npm ci --prefix backend && npm ci --prefix frontend && node scripts/create-env.mjs",
+    "services": "npm run services --prefix backend",
+    "db:setup": "npm run db:migrate --prefix backend && npm run db:seed --prefix backend",
+    "dev": "concurrently -k -n api,worker,web -c blue,magenta,green \"npm run dev --prefix backend\" \"npm run dev:worker --prefix backend\" \"npm run dev --prefix frontend\"",
+    "test": "npm test --prefix backend --",
+    "lint": "npm run lint --prefix backend && npm run lint --prefix frontend",
+    "typecheck": "npm run typecheck --prefix backend && npm run typecheck --prefix frontend",
+    "build": "npm run build --prefix backend && npm run build --prefix frontend",
+    "format": "prettier --write .",
+    "format:check": "prettier --check ."
+  },
+  "devDependencies": {
+    "concurrently": "^9.2.5",
+    "prettier": "^3.10.3"
+  }
+}

@@ -1,0 +1,70 @@
+@import 'tailwindcss';
+@import '@fontsource-variable/inter';
+
+/* Design tokens. Components use these names, never raw hex values. */
+@theme {
+  --font-sans: 'Inter Variable', system-ui, sans-serif;
+
+  --color-navy-950: #0a1529;
+  --color-navy-900: #0f1e38;
+  --color-navy-800: #182b4c;
+  --color-navy-700: #253b62;
+  --color-navy-300: #a3b2cc;
+  --color-navy-100: #dbe3f0;
+
+  --color-brand-50: #edf3ff;
+  --color-brand-100: #dae6ff;
+  --color-brand-600: #1f5fe0;
+  --color-brand-700: #184cb8;
+
+  --color-canvas: #f5f6f8;
+  --color-surface: #ffffff;
+  --color-line: #e2e6ec;
+  --color-line-strong: #cbd2dc;
+  --color-ink: #152033;
+  --color-ink-soft: #3f4c61;
+  --color-ink-muted: #5f6b7e;
+
+  --color-danger: #b42318;
+  --color-danger-soft: #fdeeec;
+  --color-warn: #8a4b00;
+  --color-warn-soft: #fdf2e0;
+  --color-ok: #17693d;
+  --color-ok-soft: #e7f5ec;
+
+  --radius-control: 6px;
+  --radius-panel: 10px;
+  --shadow-panel: 0 1px 2px rgb(15 30 56 / 0.05);
+  --shadow-float: 0 12px 32px rgb(15 30 56 / 0.18);
+}
+
+@layer base {
+  body {
+    @apply bg-canvas text-ink text-sm antialiased;
+    font-feature-settings: 'cv11', 'ss03';
+  }
+  button:not(:disabled),
+  select:not(:disabled) {
+    cursor: pointer;
+  }
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-brand-600);
+    outline-offset: 2px;
+  }
+  dialog::backdrop {
+    background: rgb(10 21 41 / 0.45);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}

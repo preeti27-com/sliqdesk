@@ -1,0 +1,210 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  AGENT
+  VIEWER
+}
+
+enum TicketStatus {
+  OPEN
+  IN_PROGRESS
+  RESOLVED
+  CLOSED
+}
+
+// Declared low -> high: PostgreSQL sorts enums by declaration order, so
+// "ORDER BY priority DESC" puts URGENT first without a lookup table.
+enum TicketPriority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+enum NotificationType {
+  TICKET_CREATED
+  TICKET_UPDATED
+  COMMENT_ADDED
+  SLA_OVERDUE
+  MEMBER_UPDATED
+}
+
+enum ActivityType {
+  TICKET_CREATED
+  STATUS_CHANGED
+  PRIORITY_CHANGED
+  ASSIGNEE_CHANGED
+  DETAILS_EDITED
+  COMMENT_ADDED
+  SLA_BREACHED
+  MEMBER_ADDED
+  MEMBER_ROLE_CHANGED
+  MEMBER_REMOVED
+}
+
+model Organization {
+  id               String   @id @default(uuid()) @db.Uuid
+  name             String   @db.VarChar(100)
+  // Last ticket number handed out; incremented in the ticket-creation transaction.
+  lastTicketNumber Int      @default(0) @map("last_ticket_number")
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  users         User[]
+  tickets       Ticket[]
+  comments      Comment[]
+  notifications Notification[]
+  slaAlerts     SlaAlert[]
+  activities    Activity[]
+
+  @@map("organizations")
+}
+
+// Every child of a tenant references its parents through composite keys that
+// include organization_id. PostgreSQL itself therefore rejects a row in
+// organization A that points at a user or ticket in organization B.
+model User {
+  id             String    @id @default(uuid()) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  email          String    @unique @db.VarChar(254)
+  name           String    @db.VarChar(100)
+  passwordHash   String    @map("password_hash")
+  role           Role
+  // Embedded in JWTs; bumping it invalidates every token issued before.
+  tokenVersion   Int       @default(0) @map("token_version")
+  // Set on removal. Rows are kept so ticket and comment history stays attributed.
+  removedAt      DateTime? @map("removed_at") @db.Timestamptz(3)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization    Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  createdTickets  Ticket[]       @relation("TicketCreator")
+  assignedTickets Ticket[]       @relation("TicketAssignee")
+  comments        Comment[]
+  notifications   Notification[]
+  activities      Activity[]
+
+  @@unique([id, organizationId])
+  @@index([organizationId, removedAt])
+  @@map("users")
+}
+
+model Ticket {
+  id             String         @id @default(uuid()) @db.Uuid
+  organizationId String         @map("organization_id") @db.Uuid
+  number         Int
+  title          String         @db.VarChar(200)
+  description    String         @db.Text
+  status         TicketStatus   @default(OPEN)
+  priority       TicketPriority @default(MEDIUM)
+  creatorId      String         @map("creator_id") @db.Uuid
+  assigneeId     String?        @map("assignee_id") @db.Uuid
+
+  // Current SLA window. Null dueAt = no SLA applies.
+  slaDueAt       DateTime? @map("sla_due_at") @db.Timestamptz(3)
+  slaRespondedAt DateTime? @map("sla_responded_at") @db.Timestamptz(3)
+  isOverdue      Boolean   @default(false) @map("is_overdue")
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization  Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  creator       User           @relation("TicketCreator", fields: [creatorId, organizationId], references: [id, organizationId], onDelete: NoAction)
+  assignee      User?          @relation("TicketAssignee", fields: [assigneeId, organizationId], references: [id, organizationId], onDelete: NoAction)
+  comments      Comment[]
+  notifications Notification[]
+  slaAlerts     SlaAlert[]
+  activities    Activity[]
+
+  @@unique([id, organizationId])
+  @@unique([organizationId, number])
+  @@index([organizationId, createdAt])
+  @@index([organizationId, updatedAt])
+  @@index([organizationId, status])
+  @@index([organizationId, priority])
+  @@index([organizationId, assigneeId])
+  @@index([isOverdue, slaDueAt])
+  @@map("tickets")
+}
+
+model Comment {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  ticketId       String   @map("ticket_id") @db.Uuid
+  authorId       String   @map("author_id") @db.Uuid
+  body           String   @db.Text
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  ticket       Ticket       @relation(fields: [ticketId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  author       User         @relation(fields: [authorId, organizationId], references: [id, organizationId], onDelete: NoAction)
+
+  @@index([ticketId, createdAt])
+  @@index([organizationId])
+  @@map("comments")
+}
+
+model Notification {
+  id             String           @id @default(uuid()) @db.Uuid
+  organizationId String           @map("organization_id") @db.Uuid
+  userId         String           @map("user_id") @db.Uuid
+  type           NotificationType
+  title          String           @db.VarChar(255)
+  body           String           @db.VarChar(500)
+  ticketId       String?          @map("ticket_id") @db.Uuid
+  readAt         DateTime?        @map("read_at") @db.Timestamptz(3)
+  createdAt      DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  ticket       Ticket?      @relation(fields: [ticketId, organizationId], references: [id, organizationId], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([userId, readAt])
+  @@map("notifications")
+}
+
+model SlaAlert {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  ticketId       String   @map("ticket_id") @db.Uuid
+  // Identifies the SLA window that was missed.
+  dueAt          DateTime @map("due_at") @db.Timestamptz(3)
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  ticket       Ticket       @relation(fields: [ticketId, organizationId], references: [id, organizationId], onDelete: Cascade)
+
+  // At most one alert per ticket per window, whatever the queue does.
+  @@unique([ticketId, dueAt])
+  @@index([organizationId, createdAt])
+  @@map("sla_alerts")
+}
+
+// Append-only audit trail behind "Recent activity" and the ticket timeline.
+model Activity {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @map("organization_id") @db.Uuid
+  type           ActivityType
+  ticketId       String?      @map("ticket_id") @db.Uuid
+  // Null when the system acted (SLA worker).
+  actorId        String?      @map("actor_id") @db.Uuid
+  data           Json         @default("{}")
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  ticket       Ticket?      @relation(fields: [ticketId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  actor        User?        @relation(fields: [actorId, organizationId], references: [id, organizationId], onDelete: NoAction)
+
+  @@index([organizationId, createdAt])
+  @@index([ticketId, createdAt])
+  @@map("activities")
+}
