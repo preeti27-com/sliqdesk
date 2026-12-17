@@ -100,10 +100,10 @@ One seeded ticket in each organization is urgent and unanswered. The worker mark
 | Seed data for two organizations | **Done** | |
 | Automated tests | **Done** | 72 backend unit and integration tests |
 | Automated frontend tests | **Not Done** | Checked by hand and with browser scripts during development; none are committed |
-| Docker Compose | **Partial** | Complete, but not yet run: the development machine had no Docker. See below |
-| CI workflow | **Partial** | Written, not yet run. It builds and smoke-tests the Docker stack |
+| Docker Compose | **Done** | Built, started and smoke-tested from a clean checkout in CI |
+| CI workflow | **Done** | Formatting, lint, types, tests and build, plus the Docker stack |
 
-**About Docker.** What was checked without it: both lockfiles resolve for Linux, all four base images exist, and the backend image's steps (clean install, build, pruning, migration, seeding, secret generation, health check) were run by hand on a clean copy against an empty database. What was not: building the images, nginx, and container networking. Run `docker compose up --build` and `node scripts/smoke-test.mjs`, then update this table.
+**About Docker.** The development machine had no Docker, so the stack is verified in [GitHub Actions](https://github.com/preeti27-com/sliqdesk/actions). Each run starts it with `docker compose up --build` on a fresh Linux machine, then checks sign-in, roles, tenant isolation and a missed SLA deadline through nginx.
 
 ## Technology
 
